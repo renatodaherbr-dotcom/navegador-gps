@@ -2,13 +2,14 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Navegação de natação · Protótipo</title>
+<title>Navegação de natação · Rotas</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eef4f6;color:#173244;font:16px system-ui,sans-serif}main{max-width:960px;margin:auto;padding:16px}h1{font-size:1.65rem;margin:4px 0}p{margin:6px 0;line-height:1.45}.muted{color:#476375;font-size:.88rem}.card{background:white;border:1px solid #cbdde4;border-radius:16px;padding:14px;margin:12px 0}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,select,input{font:inherit}button,select{border:1px solid #9eb8c5;border-radius:10px;padding:10px 13px;background:white;color:#173244}button{cursor:pointer;font-weight:600}button.primary{background:#006b78;color:white;border-color:#006b78}button:disabled{opacity:.5;cursor:default}canvas{display:block;width:100%;touch-action:none}#map{height:340px;border-radius:12px;background:#dce9eb;cursor:crosshair}#compass{width:112px;height:112px;flex:none}.nav{display:flex;align-items:center;gap:16px}.big{font-size:2rem;font-weight:750;line-height:1.1}.pill{font-size:.8rem;border-radius:20px;padding:4px 9px;background:#dcebee;display:inline-block}.warn{color:#8c4200}.attrib{font-size:11px;text-align:right}.attrib a{color:#34586b}label{font-size:.9rem}input[type=range]{width:100%}details{margin-top:12px}summary{cursor:pointer}#status{min-height:1.4em} @media(min-width:700px){.layout{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}.layout .card{margin-top:12px}#map{height:420px}.nav{flex-direction:column;align-items:flex-start}}
+#routeList{padding:0;list-style:none}#routeList li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid #dce9eb;padding:8px 0}#routeList .pointName{font-weight:700;min-width:30px}#routeList .coords{font-size:.8rem;color:#476375;flex:1}#routeList button{padding:6px 9px} .activePoint{background:#dcebee;border-radius:8px}
 </style>
 </head>
 <body><main>
-<span class="pill">Protótipo 01 · navegação</span>
+<span class="pill">Protótipo 02 · rotas</span>
 <h1>Guia de destino</h1>
 <p class="muted">Teste a indicação de rumo e chegada em terra. O visor abaixo representa o futuro visor dos óculos.</p>
 <section class="card">
@@ -18,11 +19,18 @@
 </section>
 <div class="layout">
 <section class="card">
-<div class="row"><strong>Mapa</strong><span class="pill">Toque para definir destino</span></div>
-<p class="muted">Arraste para mover. Use + e − para alterar o zoom.</p>
+<div class="row"><strong>Mapa</strong><span class="pill">Toque para adicionar pontos</span></div>
+<p class="muted">Para uso real, ative o GPS primeiro. Toque na sequência desejada para adicionar A, B, C… Arraste para mover o mapa. Use + e − para alterar o zoom.</p>
 <canvas id="map" aria-label="Mapa interativo para escolher destino"></canvas>
 <div class="row" style="margin-top:8px"><button id="plus">+</button><button id="minus">−</button><button id="center">Centralizar posição</button></div>
 <p class="attrib">Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> · dados do mapa exigem internet</p>
+</section>
+<section class="card">
+<strong>Sequência da rota</strong>
+<p class="muted">Adicione pontos no mapa e organize a ordem antes de iniciar. A bússola pode ser ativada depois.</p>
+<ol id="routeList"></ol>
+<p id="routeInfo" class="muted" role="status">Nenhum ponto.</p>
+<div class="row"><button class="primary" id="startRoute" disabled>Iniciar rota</button><button id="clearRoute" disabled>Limpar pontos</button></div>
 </section>
 <section class="card">
 <strong>Visor de navegação</strong>
@@ -52,7 +60,36 @@ function bearing(a,b){const p=a.lat*rad,q=b.lat*rad,l=delta(b.lon-a.lon)*rad;ret
 function advance(a,deg,m){const p=a.lat*rad,l=a.lon*rad,t=deg*rad,d=m/R;
  const q=Math.asin(Math.sin(p)*Math.cos(d)+Math.cos(p)*Math.sin(d)*Math.cos(t));
  return {lat:q/rad,lon:delta((l+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(p),Math.cos(d)-Math.sin(p)*Math.sin(q)))/rad)};}
-let mode='sim',pos={lat:-23.5874,lon:-46.6576},target=advance(pos,40,180),center={...pos},zoom=16,heading=0,headingTime=0,headingSource='',course=null,courseTime=0,accuracy=0,fixTime=Date.now(),watch=null,recording=false,track=[],arrived=false,wasArrived=false,compassOn=false;
+let mode='sim',pos={lat:-23.5874,lon:-46.6576},target=null,center={...pos},zoom=16,heading=0,headingTime=0,headingSource='',course=null,courseTime=0,accuracy=0,fixTime=Date.now(),watch=null,recording=false,track=[],arrived=false,wasArrived=false,compassOn=false;
+let points=[],activeIndex=0,navigating=false,routeDone=false;
+function pointName(i){let name='';for(let n=i+1;n>0;n=Math.floor((n-1)/26))name=String.fromCharCode(65+(n-1)%26)+name;return name;}
+try{const saved=JSON.parse(localStorage.getItem('swimRoute')||'[]');if(Array.isArray(saved))points=saved.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=85&&Math.abs(p.lon)<=180).slice(0,200);}catch(e){}
+function saveRoute(){try{localStorage.setItem('swimRoute',JSON.stringify(points));}catch(e){}}
+function resetProgress(){navigating=false;routeDone=false;activeIndex=0;target=null;arrived=false;wasArrived=false;}
+function renderRoute(){
+ const list=$('routeList');list.replaceChildren();
+ points.forEach((p,i)=>{
+  const li=document.createElement('li'),name=document.createElement('span'),coord=document.createElement('span');
+  name.className='pointName';name.textContent=pointName(i);coord.className='coords';coord.textContent=p.lat.toFixed(5)+', '+p.lon.toFixed(5);
+  if(navigating&&i===activeIndex)li.className='activePoint';
+  if((navigating&&i<activeIndex)||routeDone)name.textContent+=' ✓';
+  li.append(name,coord);
+  for(const [label,to,disabled] of [['↑',i-1,i===0],['↓',i+1,i===points.length-1],['×',-1,false]]){
+   const b=document.createElement('button');b.textContent=label;b.disabled=navigating||disabled;b.setAttribute('aria-label',(label==='×'?'Remover ':label==='↑'?'Mover para cima ':'Mover para baixo ')+pointName(i));
+   b.onclick=()=>{if(navigating)return;if(to===-1)points.splice(i,1);else [points[i],points[to]]=[points[to],points[i]];resetProgress();saveRoute();renderRoute();update();};li.append(b);
+  }
+  list.append(li);
+ });
+ $('routeInfo').textContent=routeDone?'Rota concluída.':navigating?'Próximo ponto '+pointName(activeIndex)+' · '+(activeIndex+1)+' de '+points.length:points.length?points.length+' ponto(s) · '+points.map((_,i)=>pointName(i)).join(' → '):'Nenhum ponto. Toque no mapa para começar.';
+ $('startRoute').textContent=navigating?'Parar rota':routeDone?'Reiniciar rota':'Iniciar rota';
+ $('startRoute').disabled=!points.length;$('clearRoute').disabled=!points.length||navigating;
+}
+$('startRoute').onclick=()=>{
+ if(navigating){resetProgress();status('Rota parada. Você pode editar os pontos.');}
+ else if(points.length){activeIndex=0;routeDone=false;navigating=true;target=points[0];arrived=false;wasArrived=false;status('Rota iniciada. Siga até '+pointName(0)+'.');}
+ renderRoute();update();
+};
+$('clearRoute').onclick=()=>{if(points.length&&confirm('Limpar todos os pontos da rota?')){points=[];resetProgress();saveRoute();renderRoute();update();}};
 let map=$('map'),ctx=map.getContext('2d'),tiles=new Map(),drag=null;
 function status(s){$('status').textContent=s;}
 function project(p,z){const s=256*2**z,lat=Math.max(-85.0511,Math.min(85.0511,p.lat))*rad;return {x:(p.lon+180)/360*s,y:(1-Math.asinh(Math.tan(lat))/Math.PI)/2*s};}
@@ -79,13 +116,17 @@ function drawMap(){const {w,h}=size(),c=project(center,zoom),left=c.x-w/2,top=c.
  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.setLineDash([6,5]);ctx.strokeStyle='#005f72';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
  const metersPerPx=2*Math.PI*6378137*Math.cos(target.lat*rad)/(256*2**zoom);
  ctx.beginPath();ctx.arc(b.x,b.y,Math.min(2000,Number($('radius').value)/metersPerPx),0,Math.PI*2);ctx.fillStyle='#ff8b3233';ctx.fill();ctx.strokeStyle='#d76b16';ctx.stroke();}
- if(target)marker(target,'#e36b20','Destino',c,w,h);if(pos)marker(pos,'#00798a','Você',c,w,h);
+ if(points.length>1){ctx.beginPath();points.forEach((p,i)=>{const v=screen(p,c,w,h);i?ctx.lineTo(v.x,v.y):ctx.moveTo(v.x,v.y);});ctx.setLineDash([5,4]);ctx.strokeStyle='#d76b16';ctx.lineWidth=3;ctx.stroke();ctx.setLineDash([]);}
+ points.forEach((p,i)=>marker(p,navigating&&i===activeIndex?'#006b78':'#e36b20',pointName(i),c,w,h));
+ if(pos)marker(pos,'#00798a','Você',c,w,h);
 }
 function mapPoint(e){const r=map.getBoundingClientRect(),c=project(center,zoom);return unproject(c.x+e.clientX-r.left-r.width/2,c.y+e.clientY-r.top-r.height/2,zoom);}
 map.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,c:project(center,zoom),moved:false};map.setPointerCapture(e.pointerId);});
 map.addEventListener('pointermove',e=>{if(!drag)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>6)drag.moved=true;
  if(drag.moved){center=unproject(drag.c.x-dx,drag.c.y-dy,zoom);schedule();}});
-map.addEventListener('pointerup',e=>{if(drag&&!drag.moved){target=mapPoint(e);arrived=false;wasArrived=false;status('Destino definido.');update();}drag=null;});
+map.addEventListener('pointerup',e=>{if(drag&&!drag.moved){if(navigating){status('Pare a rota para editar os pontos.');}
+ else if(points.length<200){const p=mapPoint(e);if(points.some(q=>distance(p,q)<1)){status('Este ponto já está marcado.');drag=null;return;}points.push(p);resetProgress();saveRoute();renderRoute();status('Ponto '+pointName(points.length-1)+' adicionado.');update();}
+ else status('Limite de 200 pontos atingido.');}drag=null;});
 map.addEventListener('pointercancel',()=>drag=null);
 $('plus').onclick=()=>{zoom=Math.min(19,zoom+1);schedule();};$('minus').onclick=()=>{zoom=Math.max(2,zoom-1);schedule();};
 $('center').onclick=()=>{if(pos)center={...pos};schedule();};$('radius').onchange=update;
@@ -95,6 +136,17 @@ function drawCompass(angle,valid,near){const c=$('compass').getContext('2d');c.c
  if(valid){c.save();c.translate(112,116);c.rotate(angle*rad);c.beginPath();c.moveTo(0,-65);c.lineTo(30,28);c.lineTo(0,13);c.lineTo(-30,28);c.closePath();c.fillStyle=near?'#228047':'#006b78';c.fill();c.restore();}
  else{c.font='bold 42px system-ui';c.fillText('?',112,130);}}
 function update(){const now=Date.now(),fresh=pos&&(mode==='sim'||now-fixTime<15000);
+ // Advance only while the route is running and the position is sufficiently reliable.
+ if(navigating&&fresh&&target){
+  let radius=Number($('radius').value);
+  if(activeIndex>0)radius=Math.min(radius,distance(points[activeIndex-1],target)*0.4);
+  if(activeIndex+1<points.length)radius=Math.min(radius,distance(target,points[activeIndex+1])*0.4);
+  if(radius>0&&distance(pos,target)<=radius&&(mode==='sim'||accuracy<=radius)){
+   if(activeIndex+1<points.length){activeIndex++;target=points[activeIndex];arrived=false;wasArrived=false;status('Ponto anterior atingido. Siga para '+pointName(activeIndex)+'.');}
+   else{navigating=false;routeDone=true;target=null;status('Rota concluída. Verifique o local.');}
+   renderRoute();
+  }
+ }
  const compassFresh=compassOn&&Number.isFinite(heading)&&headingTime>0&&now-headingTime<5000;
  const courseFresh=course!==null&&now-courseTime<5000;
  let h=compassFresh?heading:mode==='sim'?Number($('heading').value):courseFresh?course:null;
@@ -102,7 +154,7 @@ function update(){const now=Date.now(),fresh=pos&&(mode==='sim'||now-fixTime<150
  if(compassOn&&compassFresh)$('sensorInfo').textContent='Bússola ativa · '+Math.round(heading)+'° · '+headingSource;
  else if(compassOn&&now-sensorStart>7000)$('sensorInfo').textContent=sawRelative?'O aparelho enviou movimento sem norte. Verifique a bússola e as permissões do navegador.':'Sem leitura da bússola. Abra o link HTTPS diretamente no navegador e verifique as permissões de movimento e orientação.';
  $('angle').textContent=$('heading').value+'°';
- if(!fresh||!target){$('distance').textContent='—';$('direction').textContent=!fresh?'Aguardando GPS válido':'Escolha um destino';$('headingInfo').textContent='';drawCompass(0,false,false);}
+ if(!fresh||!target){$('distance').textContent='—';$('direction').textContent=!fresh?'Aguardando GPS válido':routeDone?'Rota concluída':'Monte e inicie a rota';$('headingInfo').textContent='';drawCompass(0,false,false);}
  else{const d=distance(pos,target),b=bearing(pos,target),r=Number($('radius').value);
  // Avoid declaring arrival if the reported accuracy exceeds the radius.
  arrived=d<=r&&(mode==='sim'||accuracy<=r);
@@ -117,13 +169,13 @@ function update(){const now=Date.now(),fresh=pos&&(mode==='sim'||now-fixTime<150
 function addPoint(){if(recording&&pos)track.push({...pos,time:new Date().toISOString()});}
 function stopGps(){if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;}}
 function switchMode(m){if(track.length&&!confirm('Trocar de modo apagará o registro atual. Exporte o GPX antes, se desejar. Continuar?'))return false;
- stopGps();mode=m;recording=false;$('record').textContent='Iniciar registro';track=[];course=null;arrived=false;wasArrived=false;$('simControls').hidden=m!=='sim';return true;}
-$('sim').onclick=()=>{if(!switchMode('sim'))return;pos={lat:-23.5874,lon:-46.6576};target=advance(pos,40,180);center={...pos};$('heading').value=0;status('Simulação reiniciada.');update();};
+ stopGps();resetProgress();mode=m;recording=false;$('record').textContent='Iniciar registro';track=[];course=null;arrived=false;wasArrived=false;$('simControls').hidden=m!=='sim';return true;}
+$('sim').onclick=()=>{if(!switchMode('sim'))return;pos=points.length?advance(points[0],220,120):{lat:-23.5874,lon:-46.6576};resetProgress();renderRoute();center={...pos};$('heading').value=0;status('Simulação reiniciada.');update();};
 $('gps').onclick=()=>{if(!navigator.geolocation||!window.isSecureContext){status('GPS exige uma página HTTPS ou localhost e permissão de localização. Use a simulação por enquanto.');return;}
- if(!switchMode('gps'))return;pos=null;target=null;status('Solicitando localização…');update();
+ if(!switchMode('gps'))return;pos=null;resetProgress();renderRoute();status('Solicitando localização…');update();
  watch=navigator.geolocation.watchPosition(p=>{const first=!pos;pos={lat:p.coords.latitude,lon:p.coords.longitude};accuracy=p.coords.accuracy;fixTime=p.timestamp||Date.now();
  course=Number.isFinite(p.coords.heading)&&p.coords.speed>0.8?p.coords.heading:null;courseTime=Date.now();
- if(first){center={...pos};status('GPS ativo. Toque no mapa para escolher o destino.');}addPoint();update();},
+ if(first){center={...pos};status('GPS ativo. Toque no mapa para adicionar pontos.');}addPoint();update();},
  e=>{status('GPS indisponível: '+e.message);update();},{enableHighAccuracy:true,maximumAge:0,timeout:20000});};
 let sensorStart=0,sawRelative=false,lastPaint=0;
 $('sensor').onclick=async()=>{if(compassOn){compassOn=false;headingTime=0;$('sensor').textContent='Ativar bússola';$('sensorInfo').textContent='Bússola desligada.';update();return;}
@@ -157,6 +209,6 @@ $('clear').onclick=()=>{if(track.length&&!confirm('Apagar o registro atual?'))re
 $('export').onclick=()=>{const pts=track.map(p=>'<trkpt lat="'+p.lat+'" lon="'+p.lon+'"><time>'+p.time+'</time></trkpt>').join('');
  const xml='<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Guia de destino" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Percurso</name><trkseg>'+pts+'</trkseg></trk></gpx>';
  const url=URL.createObjectURL(new Blob([xml],{type:'application/gpx+xml'})),a=document.createElement('a');a.href=url;a.download='percurso.gpx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-window.addEventListener('resize',schedule);setInterval(update,2000);update();
+window.addEventListener('resize',schedule);setInterval(update,2000);renderRoute();update();
 </script>
 </body></html>
