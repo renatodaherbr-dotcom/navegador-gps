@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Navegação de natação · Protótipo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef4f6;color:#173244;font:16px system-ui,sans-serif}main{max-width:960px;margin:auto;padding:16px}h1{font-size:1.65rem;margin:4px 0}p{margin:6px 0;line-height:1.45}.muted{color:#476375;font-size:.88rem}.card{background:white;border:1px solid #cbdde4;border-radius:16px;padding:14px;margin:12px 0}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,select,input{font:inherit}button,select{border:1px solid #9eb8c5;border-radius:10px;padding:10px 13px;background:white;color:#173244}button{cursor:pointer;font-weight:600}button.primary{background:#006b78;color:white;border-color:#006b78}button:disabled{opacity:.5;cursor:default}canvas{display:block;width:100%;touch-action:none}#map{height:340px;border-radius:12px;background:#dce9eb;cursor:crosshair}#compass{width:112px;height:112px;flex:none}.nav{display:flex;align-items:center;gap:16px}.big{font-size:2rem;font-weight:750;line-height:1.1}.pill{font-size:.8rem;border-radius:20px;padding:4px 9px;background:#dcebee;display:inline-block}.warn{color:#8c4200}.attrib{font-size:11px;text-align:right}.attrib a{color:#34586b}label{font-size:.9rem}input[type=range]{width:100%}details{margin-top:12px}summary{cursor:pointer}#status{min-height:1.4em} @media(min-width:700px){.layout{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}.layout .card{margin-top:12px}#map{height:420px}.nav{flex-direction:column;align-items:flex-start}}
+</style>
+</head>
+<body><main>
+<span class="pill">Protótipo 01 · navegação</span>
+<h1>Guia de destino</h1>
+<p class="muted">Teste a indicação de rumo e chegada em terra. O visor abaixo representa o futuro visor dos óculos.</p>
+<section class="card">
+<div class="row"><button class="primary" id="gps">Usar GPS do celular</button><button id="sim">Simulação</button><button id="sensor">Ativar bússola</button></div>
+<p id="status" class="muted" role="status">Simulação pronta. Toque no mapa para escolher o destino.</p>
+<p id="sensorInfo" class="muted" role="status">Bússola desligada.</p>
+</section>
+<div class="layout">
+<section class="card">
+<div class="row"><strong>Mapa</strong><span class="pill">Toque para definir destino</span></div>
+<p class="muted">Arraste para mover. Use + e − para alterar o zoom.</p>
+<canvas id="map" aria-label="Mapa interativo para escolher destino"></canvas>
+<div class="row" style="margin-top:8px"><button id="plus">+</button><button id="minus">−</button><button id="center">Centralizar posição</button></div>
+<p class="attrib">Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> · dados do mapa exigem internet</p>
+</section>
+<section class="card">
+<strong>Visor de navegação</strong>
+<div class="nav"><canvas id="compass" width="224" height="224"></canvas><div><div id="distance" class="big">—</div><p id="direction">Escolha um destino</p><p class="muted" id="headingInfo">Rumo desconhecido</p></div></div>
+<p id="quality" class="muted"></p>
+<label>Raio de chegada <select id="radius"><option>10</option><option selected>20</option><option>30</option><option>50</option></select> m</label>
+<details open id="simControls"><summary>Controles de simulação</summary>
+<label>Orientação da cabeça <span id="angle">0°</span><input type="range" id="heading" min="0" max="359" value="0"></label>
+<div class="row"><button id="step">Avançar 10 m</button><button id="toward">Apontar ao destino</button></div>
+</details>
+</section>
+</div>
+<section class="card">
+<strong>Registro do percurso</strong>
+<p class="muted" id="count">0 pontos registrados</p>
+<div class="row"><button class="primary" id="record">Iniciar registro</button><button id="export" disabled>Exportar GPX</button><button id="clear">Limpar registro</button></div>
+</section>
+<p class="muted">A seta indica o destino em relação à orientação disponível. Sem bússola, o GPS só pode estimar a direção do deslocamento em movimento. Não use este protótipo como único meio de navegação ou segurança na água.</p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), rad=Math.PI/180, R=6371000;
+const norm=a=>((a%360)+360)%360, delta=a=>((a+540)%360)-180;
+function distance(a,b){const p=a.lat*rad,q=b.lat*rad,d=(b.lat-a.lat)*rad,l=delta(b.lon-a.lon)*rad;
+ const h=Math.sin(d/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(l/2)**2;return 2*R*Math.asin(Math.sqrt(Math.min(1,h)));}
+function bearing(a,b){const p=a.lat*rad,q=b.lat*rad,l=delta(b.lon-a.lon)*rad;return norm(Math.atan2(Math.sin(l)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(l))/rad);}
+function advance(a,deg,m){const p=a.lat*rad,l=a.lon*rad,t=deg*rad,d=m/R;
+ const q=Math.asin(Math.sin(p)*Math.cos(d)+Math.cos(p)*Math.sin(d)*Math.cos(t));
+ return {lat:q/rad,lon:delta((l+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(p),Math.cos(d)-Math.sin(p)*Math.sin(q)))/rad)};}
+let mode='sim',pos={lat:-23.5874,lon:-46.6576},target=advance(pos,40,180),center={...pos},zoom=16,heading=0,headingTime=0,headingSource='',course=null,courseTime=0,accuracy=0,fixTime=Date.now(),watch=null,recording=false,track=[],arrived=false,wasArrived=false,compassOn=false;
+let map=$('map'),ctx=map.getContext('2d'),tiles=new Map(),drag=null;
+function status(s){$('status').textContent=s;}
+function project(p,z){const s=256*2**z,lat=Math.max(-85.0511,Math.min(85.0511,p.lat))*rad;return {x:(p.lon+180)/360*s,y:(1-Math.asinh(Math.tan(lat))/Math.PI)/2*s};}
+function unproject(x,y,z){const s=256*2**z;return {lon:delta(x/s*360-180),lat:Math.atan(Math.sinh(Math.PI*(1-2*Math.max(0,Math.min(s,y))/s)))/rad};}
+function size(){const r=map.getBoundingClientRect(),d=window.devicePixelRatio||1;
+ if(map.width!==Math.round(r.width*d)||map.height!==Math.round(r.height*d)){map.width=Math.round(r.width*d);map.height=Math.round(r.height*d);}ctx.setTransform(d,0,0,d,0,0);return {w:r.width,h:r.height};}
+function screen(p,c,w,h){const v=project(p,zoom),s=256*2**zoom;return {x:w/2+((v.x-c.x+s/2)%s+s)%s-s/2,y:h/2+v.y-c.y};}
+let pending=false;
+function schedule(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;drawMap();});}}
+function tile(x,y,z){const n=2**z;if(y<0||y>=n)return null;x=((x%n)+n)%n;const key=z+'/'+x+'/'+y;
+ if(!tiles.has(key)){if(tiles.size>250)tiles.delete(tiles.keys().next().value);
+ const im=new Image();im.onload=schedule;im.onerror=()=>{};im.src='https://tile.openstreetmap.org/'+key+'.png';tiles.set(key,im);}
+ return tiles.get(key);}
+function marker(p,color,label,c,w,h){const v=screen(p,c,w,h);ctx.beginPath();ctx.arc(v.x,v.y,8,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
+ ctx.font='bold 12px system-ui';ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.strokeText(label,v.x+12,v.y-8);ctx.fillStyle='#173244';ctx.fillText(label,v.x+12,v.y-8);}
+function drawMap(){const {w,h}=size(),c=project(center,zoom),left=c.x-w/2,top=c.y-h/2;
+ ctx.fillStyle='#dce9eb';ctx.fillRect(0,0,w,h);
+ for(let x=Math.floor(left/256);x<=Math.floor((left+w)/256);x++)for(let y=Math.floor(top/256);y<=Math.floor((top+h)/256);y++){
+ const im=tile(x,y,zoom),sx=x*256-left,sy=y*256-top;
+ if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,sx,sy,256,256);
+ else{ctx.strokeStyle='#b9d0d6';ctx.strokeRect(sx,sy,256,256);}}
+ if(track.length>1){ctx.beginPath();track.forEach((p,i)=>{const v=screen(p,c,w,h);i?ctx.lineTo(v.x,v.y):ctx.moveTo(v.x,v.y);});ctx.strokeStyle='#006b78';ctx.lineWidth=3;ctx.stroke();}
+ if(pos&&target){const a=screen(pos,c,w,h),b=screen(target,c,w,h);
+ ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.setLineDash([6,5]);ctx.strokeStyle='#005f72';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
+ const metersPerPx=2*Math.PI*6378137*Math.cos(target.lat*rad)/(256*2**zoom);
+ ctx.beginPath();ctx.arc(b.x,b.y,Math.min(2000,Number($('radius').value)/metersPerPx),0,Math.PI*2);ctx.fillStyle='#ff8b3233';ctx.fill();ctx.strokeStyle='#d76b16';ctx.stroke();}
+ if(target)marker(target,'#e36b20','Destino',c,w,h);if(pos)marker(pos,'#00798a','Você',c,w,h);
+}
+function mapPoint(e){const r=map.getBoundingClientRect(),c=project(center,zoom);return unproject(c.x+e.clientX-r.left-r.width/2,c.y+e.clientY-r.top-r.height/2,zoom);}
+map.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,c:project(center,zoom),moved:false};map.setPointerCapture(e.pointerId);});
+map.addEventListener('pointermove',e=>{if(!drag)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>6)drag.moved=true;
+ if(drag.moved){center=unproject(drag.c.x-dx,drag.c.y-dy,zoom);schedule();}});
+map.addEventListener('pointerup',e=>{if(drag&&!drag.moved){target=mapPoint(e);arrived=false;wasArrived=false;status('Destino definido.');update();}drag=null;});
+map.addEventListener('pointercancel',()=>drag=null);
+$('plus').onclick=()=>{zoom=Math.min(19,zoom+1);schedule();};$('minus').onclick=()=>{zoom=Math.max(2,zoom-1);schedule();};
+$('center').onclick=()=>{if(pos)center={...pos};schedule();};$('radius').onchange=update;
+function drawCompass(angle,valid,near){const c=$('compass').getContext('2d');c.clearRect(0,0,224,224);
+ c.beginPath();c.arc(112,112,104,0,Math.PI*2);c.fillStyle='#e3f0f2';c.fill();c.strokeStyle='#aac5ce';c.lineWidth=3;c.stroke();
+ c.fillStyle='#436573';c.font='bold 17px system-ui';c.textAlign='center';c.fillText('FRENTE',112,34);
+ if(valid){c.save();c.translate(112,116);c.rotate(angle*rad);c.beginPath();c.moveTo(0,-65);c.lineTo(30,28);c.lineTo(0,13);c.lineTo(-30,28);c.closePath();c.fillStyle=near?'#228047':'#006b78';c.fill();c.restore();}
+ else{c.font='bold 42px system-ui';c.fillText('?',112,130);}}
+function update(){const now=Date.now(),fresh=pos&&(mode==='sim'||now-fixTime<15000);
+ const compassFresh=compassOn&&Number.isFinite(heading)&&headingTime>0&&now-headingTime<5000;
+ const courseFresh=course!==null&&now-courseTime<5000;
+ let h=compassFresh?heading:mode==='sim'?Number($('heading').value):courseFresh?course:null;
+ let source=compassFresh?headingSource:mode==='sim'?'simulação':courseFresh?'deslocamento GPS':'';
+ if(compassOn&&compassFresh)$('sensorInfo').textContent='Bússola ativa · '+Math.round(heading)+'° · '+headingSource;
+ else if(compassOn&&now-sensorStart>7000)$('sensorInfo').textContent=sawRelative?'O aparelho enviou movimento sem norte. Verifique a bússola e as permissões do navegador.':'Sem leitura da bússola. Abra o link HTTPS diretamente no navegador e verifique as permissões de movimento e orientação.';
+ $('angle').textContent=$('heading').value+'°';
+ if(!fresh||!target){$('distance').textContent='—';$('direction').textContent=!fresh?'Aguardando GPS válido':'Escolha um destino';$('headingInfo').textContent='';drawCompass(0,false,false);}
+ else{const d=distance(pos,target),b=bearing(pos,target),r=Number($('radius').value);
+ // Avoid declaring arrival if the reported accuracy exceeds the radius.
+ arrived=d<=r&&(mode==='sim'||accuracy<=r);
+ if(arrived&&!wasArrived)status('Área de chegada atingida. Verifique o local.');wasArrived=arrived;
+ $('distance').textContent=d<1000?Math.round(d)+' m':(d/1000).toFixed(2)+' km';
+ const a=h===null?null:delta(b-h);
+ $('direction').textContent=arrived?'Chegada próxima':a===null?'Destino a '+Math.round(b)+'° do norte':Math.abs(a)<8?'Siga em frente':(a>0?'Direita ':'Esquerda ')+Math.round(Math.abs(a))+'°';
+ $('headingInfo').textContent=h===null?'Ative a bússola para orientar a seta.':'Orientação '+Math.round(h)+'° · '+source;
+ drawCompass(a||0,a!==null,arrived);}
+ $('quality').textContent=mode==='sim'?'Posição simulada.':'Precisão informada pelo GPS: '+(pos?Math.round(accuracy)+' m':'—')+(fresh?'':' · posição desatualizada');
+ $('count').textContent=track.length+' pontos registrados'+(recording?' · gravando':'');$('export').disabled=!track.length;schedule();}
+function addPoint(){if(recording&&pos)track.push({...pos,time:new Date().toISOString()});}
+function stopGps(){if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;}}
+function switchMode(m){if(track.length&&!confirm('Trocar de modo apagará o registro atual. Exporte o GPX antes, se desejar. Continuar?'))return false;
+ stopGps();mode=m;recording=false;$('record').textContent='Iniciar registro';track=[];course=null;arrived=false;wasArrived=false;$('simControls').hidden=m!=='sim';return true;}
+$('sim').onclick=()=>{if(!switchMode('sim'))return;pos={lat:-23.5874,lon:-46.6576};target=advance(pos,40,180);center={...pos};$('heading').value=0;status('Simulação reiniciada.');update();};
+$('gps').onclick=()=>{if(!navigator.geolocation||!window.isSecureContext){status('GPS exige uma página HTTPS ou localhost e permissão de localização. Use a simulação por enquanto.');return;}
+ if(!switchMode('gps'))return;pos=null;target=null;status('Solicitando localização…');update();
+ watch=navigator.geolocation.watchPosition(p=>{const first=!pos;pos={lat:p.coords.latitude,lon:p.coords.longitude};accuracy=p.coords.accuracy;fixTime=p.timestamp||Date.now();
+ course=Number.isFinite(p.coords.heading)&&p.coords.speed>0.8?p.coords.heading:null;courseTime=Date.now();
+ if(first){center={...pos};status('GPS ativo. Toque no mapa para escolher o destino.');}addPoint();update();},
+ e=>{status('GPS indisponível: '+e.message);update();},{enableHighAccuracy:true,maximumAge:0,timeout:20000});};
+let sensorStart=0,sawRelative=false,lastPaint=0;
+$('sensor').onclick=async()=>{if(compassOn){compassOn=false;headingTime=0;$('sensor').textContent='Ativar bússola';$('sensorInfo').textContent='Bússola desligada.';update();return;}
+ try{
+ if(!window.isSecureContext)throw Error('A bússola exige HTTPS. Abra o endereço diretamente no navegador.');
+ if(!('DeviceOrientationEvent' in window))throw Error('Este navegador não disponibiliza sensores de orientação.');
+ if(typeof DeviceOrientationEvent.requestPermission==='function'&&await DeviceOrientationEvent.requestPermission(true)!=='granted')throw Error('Permissão negada. Verifique as permissões de movimento e orientação do navegador.');
+ compassOn=true;sensorStart=Date.now();sawRelative=false;headingTime=0;
+ $('sensor').textContent='Desativar bússola';$('sensorInfo').textContent='Aguardando leitura. Segure o celular na horizontal e gire lentamente.';
+ update();
+ }catch(e){$('sensorInfo').textContent=e.message;compassOn=false;}};
+function orientation(e){if(!compassOn)return;let h=null;
+ if(Number.isFinite(e.webkitCompassHeading)&&e.webkitCompassHeading>=0&&!(e.webkitCompassAccuracy<0)){h=e.webkitCompassHeading;headingSource='bússola iOS';}
+ else if(e.absolute&&Number.isFinite(e.alpha)){h=360-e.alpha;headingSource='orientação absoluta';}
+ else {if(Number.isFinite(e.alpha))sawRelative=true;return;}
+ const screenAngle=window.screen?.orientation?.angle;
+ const legacyAngle=window.orientation;
+ const rot=Number.isFinite(screenAngle)?screenAngle:Number.isFinite(legacyAngle)?legacyAngle:0;
+ const candidate=norm(h+rot);
+ if(!Number.isFinite(candidate))return;
+ heading=candidate;headingTime=Date.now();
+ if(headingTime-lastPaint>150){lastPaint=headingTime;update();}}
+window.addEventListener('deviceorientationabsolute',orientation);window.addEventListener('deviceorientation',orientation);
+$('heading').oninput=update;
+$('step').onclick=()=>{if(mode!=='sim')return;pos=advance(pos,compassOn&&Date.now()-headingTime<5000?heading:Number($('heading').value),10);addPoint();update();};
+$('toward').onclick=()=>{if(target&&pos){$('heading').value=Math.round(bearing(pos,target))%360;update();}};
+$('record').onclick=()=>{if(!pos){status('Aguarde uma posição válida.');return;}recording=!recording;
+ if(recording){addPoint();if(mode==='sim')status('Registro ativo. Use Avançar 10 m para adicionar pontos.');}
+ $('record').textContent=recording?'Pausar registro':'Iniciar registro';update();};
+$('clear').onclick=()=>{if(track.length&&!confirm('Apagar o registro atual?'))return;recording=false;track=[];$('record').textContent='Iniciar registro';update();};
+$('export').onclick=()=>{const pts=track.map(p=>'<trkpt lat="'+p.lat+'" lon="'+p.lon+'"><time>'+p.time+'</time></trkpt>').join('');
+ const xml='<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Guia de destino" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Percurso</name><trkseg>'+pts+'</trkseg></trk></gpx>';
+ const url=URL.createObjectURL(new Blob([xml],{type:'application/gpx+xml'})),a=document.createElement('a');a.href=url;a.download='percurso.gpx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+window.addEventListener('resize',schedule);setInterval(update,2000);update();
+</script>
+</body></html>
